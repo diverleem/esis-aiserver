@@ -11,14 +11,16 @@ Skema Alur:
 1. Mengambil video feed mainstream (link Cam: cam_lab_riset_lt_5) dari Pinggy CLI.
 2. Sinkronisasi otomatis URL streaming dari Supabase (tabel streaming, id=38).
 3. Human Detection & Tracking stabil (YOLOv8s/n ONNX + centroid/IoU tracker).
-4. Deteksi Objek Merokok (YOLO11s / YOLOv8 Grey v2/v3).
+4. Deteksi Objek Merokok (New Era Grey v2 ONNX / PT).
 5. Aturan Verifikasi Merokok Kontinu minimal 3.0 detik.
 6. Identifikasi Wajah Spasial Khusus Perokok (YuNet + FaceNet ONNX, 38 mahasiswa).
 7. Jika terverifikasi -> Simpan snapshot beranotasi lengkap (kotak merah rokok,
    kotak hijau perokok, identitas mahasiswa, dan header OSD resmi).
 8. Unggah bukti foto ke Cloudflare R2 Bucket & Kirim Laporan ke Web API
    (dengan direct fallback otomatis ke database Supabase jika web offline).
-9. Mode Default: Terminal Headless (sangat ringan, siap deploy di RunPod Cloud).
+9. Mendukung 2 Mode Eksekusi:
+   - Versi CLI / Headless (`main_runpod_cli.py` / `--cli` / `--headless`, default RunPod Cloud).
+   - Versi GUI Monitor (`main_runpod_gui.py` / `--gui`, tampilan interaktif + kontrol keyboard).
 ================================================================================
 """
 
@@ -76,29 +78,38 @@ MODELS_DIR = os.path.join(BASE_DIR, "models")
 CAPTURES_DIR = os.path.join(BASE_DIR, "captures")
 os.makedirs(CAPTURES_DIR, exist_ok=True)
 
-def resolve_model(filename: str, fallback_rel: str = "") -> str:
-    """Mencari file model di folder models/ lokal, dengan fallback jika tidak ditemukan."""
-    local_p = os.path.join(MODELS_DIR, filename)
-    if os.path.exists(local_p):
-        return local_p
+def resolve_model(filenames, fallback_rel: str = "") -> str:
+    """Mencari file model di folder models/ lokal (mendukung daftar prioritas nama), dengan fallback."""
+    if isinstance(filenames, str):
+        filenames = [filenames]
+    for fn in filenames:
+        local_p = os.path.join(MODELS_DIR, fn)
+        if os.path.exists(local_p):
+            return local_p
     if fallback_rel:
         fallback_p = os.path.join(BASE_DIR, fallback_rel)
         if os.path.exists(fallback_p):
             return fallback_p
-    return local_p
+    return os.path.join(MODELS_DIR, filenames[0])
 
 # Default path model (Murni ONNX untuk Akselerasi GPU Cloud)
 PATH_YOLO_PERSON_ONNX = os.path.join(MODELS_DIR, "yolov8s.onnx") if os.path.exists(os.path.join(MODELS_DIR, "yolov8s.onnx")) else os.path.join(MODELS_DIR, "yolov8n.onnx")
-PATH_YOLO_ROKOK_ONNX = resolve_model("Model_Rokok_Esis_New_Era_Grey_v3.onnx", os.path.join("..", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v3.onnx"))
-if not os.path.exists(PATH_YOLO_ROKOK_ONNX):
-    PATH_YOLO_ROKOK_ONNX = resolve_model("Model_Rokok_Esis_New_Era_Grey_v2.onnx", os.path.join("..", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.onnx"))
+
+PATH_YOLO_ROKOK_ONNX = resolve_model(
+    "Model_Rokok_Esis_New_Era_Grey_v2.onnx",
+    os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.onnx")
+)
 
 CANDIDATE_ROKOK_MODELS = {
-    "v3_onnx": resolve_model("Model_Rokok_Esis_New_Era_Grey_v3.onnx", os.path.join("..", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v3.onnx")),
-    "v2_onnx": resolve_model("Model_Rokok_Esis_New_Era_Grey_v2.onnx", os.path.join("..", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.onnx")),
-    "v3": resolve_model("Model_Rokok_Esis_New_Era_Grey_v3.pt"),
-    "v2": resolve_model("Model_Rokok_Esis_New_Era_Grey_v2.pt", os.path.join("..", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.pt")),
-    "v1": resolve_model("Model Rokok YOLOv8n.pt", os.path.join("..", "AI Models", "Model Rokok YOLOv8n.pt")),
+    "v2_onnx": resolve_model("Model_Rokok_Esis_New_Era_Grey_v2.onnx", os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.onnx")),
+    "yolo11_v2": resolve_model("Model_Rokok_Esis_New_Era_Grey_v2.onnx", os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.onnx")),
+    "v2": resolve_model("Model_Rokok_Esis_New_Era_Grey_v2.pt", os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v2.pt")),
+    "v3_onnx": resolve_model("Model_Rokok_Esis_New_Era_Grey_v3.onnx", os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v3.onnx")),
+    "yolo11_v3": resolve_model("Model_Rokok_Esis_New_Era_Grey_v3.onnx", os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v3.onnx")),
+    "v3": resolve_model("Model_Rokok_Esis_New_Era_Grey_v3.pt", os.path.join("..", "Archive_Old", "Cigar Model", "Model_Rokok_Esis_New_Era_Grey_v3.pt")),
+    "yolov8_v2": resolve_model(["Model_Rokok_YOLOv8_Grey_v2.onnx", "Model_Rokok_Esis_New_Era_Grey_v2.onnx"]),
+    "yolov8_v3": resolve_model(["Model_Rokok_YOLOv8_Grey_v3.onnx", "Model_Rokok_Esis_New_Era_Grey_v3.onnx"]),
+    "v1": resolve_model("Model Rokok YOLOv8n.pt", os.path.join("..", "Archive_Old", "AI Models", "Model Rokok YOLOv8n.pt")),
 }
 
 CANDIDATE_PERSON_MODELS = {
@@ -728,12 +739,13 @@ class FaceRecognitionPipeline:
 # ------------------------------------------------------------------------------
 class SingleCameraCapture:
     """Thread independen per kamera untuk mengambil video feed secara non-blocking."""
-    def __init__(self, cam_info: Dict, channel: str = "101", mock: bool = False, stream_mode: str = "pinggy", pinggy_base: Optional[str] = None, custom_url: Optional[str] = None):
+    def __init__(self, cam_info: Dict, channel: str = "101", mock: bool = False, stream_mode: str = "pinggy", pinggy_base: Optional[str] = None, custom_url: Optional[str] = None, use_webcam: bool = True):
         self.cam = cam_info
         self.name = cam_info.get("name", "Camera")
         self.key = cam_info.get("key", "cam")
         self.channel = channel
         self.is_mock = mock
+        self.use_webcam = use_webcam
         self.stream_mode = stream_mode
         self.pinggy_base = pinggy_base
         self.custom_url = custom_url
@@ -746,15 +758,30 @@ class SingleCameraCapture:
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
+    def _reset_capture(self):
+        if self.cap:
+            try:
+                self.cap.release()
+            except Exception:
+                pass
+        self.cap = None
+        self.is_connected = False
+        self.latest_frame = None
+
     def set_pinggy_base(self, new_base: str):
         with self.lock:
             self.pinggy_base = new_base.rstrip("/")
-            if self.cap:
-                try: self.cap.release()
-                except Exception: pass
-            self.cap = None
-            self.is_connected = False
-            self.latest_frame = None
+            self._reset_capture()
+
+    def set_channel(self, new_channel: str):
+        with self.lock:
+            self.channel = new_channel
+            self._reset_capture()
+
+    def set_mock(self, mock_enabled: bool):
+        with self.lock:
+            self.is_mock = mock_enabled
+            self._reset_capture()
 
     def get_frame(self) -> Tuple[bool, Optional[np.ndarray], Dict]:
         with self.lock:
@@ -766,19 +793,40 @@ class SingleCameraCapture:
             try: self.cap.release()
             except Exception: pass
 
+    def _build_synthetic_mock(self) -> np.ndarray:
+        synth = np.zeros((720, 1280, 3), dtype=np.uint8)
+        synth[:] = (26, 24, 22)
+        now_str = datetime.datetime.now().strftime("%H:%M:%S")
+        cv2.putText(synth, f"[MOCK SIMULASI - {self.name}]", (80, 250),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 220, 255), 2)
+        cv2.putText(synth, f"Waktu: {now_str} WIB | Status: Standby Simulasi", (80, 305),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, (200, 200, 200), 2)
+        sub_msg = "Webcam fisik tidak tersedia / sedang dipakai kamera utama." if self.use_webcam else "Kamera sekunder dalam mode standby mock."
+        cv2.putText(synth, sub_msg, (80, 355),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 165, 255), 1)
+        cv2.putText(synth, "Tekan [T] untuk uji simulasi pelanggaran | [M] untuk toggle Mock/Live", (80, 405),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 255, 120), 1)
+        return synth
+
     def _run(self):
         while self.running:
             if self.is_mock:
-                synth = np.zeros((720, 1280, 3), dtype=np.uint8)
-                synth[:] = (26, 24, 22)
-                now_str = datetime.datetime.now().strftime("%H:%M:%S")
-                cv2.putText(synth, f"[MOCK SIMULASI - {self.name}]", (80, 260),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 220, 255), 2)
-                cv2.putText(synth, f"Waktu: {now_str} WIB | Status: Standby Simulasi", (80, 310),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.65, (200, 200, 200), 2)
-                with self.lock:
-                    self.latest_frame = synth
-                    self.is_connected = True
+                got_frame = False
+                if self.use_webcam:
+                    if self.cap is None or not self.cap.isOpened():
+                        self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY)
+                    if self.cap and self.cap.isOpened():
+                        ret, frame = self.cap.read()
+                        if ret and frame is not None:
+                            got_frame = True
+                            with self.lock:
+                                self.latest_frame = frame
+                                self.is_connected = True
+                if not got_frame:
+                    synth = self._build_synthetic_mock()
+                    with self.lock:
+                        self.latest_frame = synth
+                        self.is_connected = True
                 time.sleep(0.04)
                 continue
 
@@ -837,9 +885,11 @@ class SingleCameraCapture:
 
 
 class MultiCameraStreamWorker:
-    """Pengelola thread video feed untuk ke-4 kamera target secara serentak."""
+    """Pengelola thread video feed untuk seluruh kamera target secara serentak."""
     def __init__(self, labs: List[Dict], channel: str = "101", mock: bool = False, stream_mode: str = "pinggy", pinggy_base: Optional[str] = None, custom_stream_url: Optional[str] = None):
         self.labs = labs
+        self.channel = channel
+        self.is_mock = mock
         self.workers: List[SingleCameraCapture] = []
         for idx, cam in enumerate(labs):
             c_url = custom_stream_url if (idx == 0 and custom_stream_url) else None
@@ -849,12 +899,24 @@ class MultiCameraStreamWorker:
                 mock=mock,
                 stream_mode=stream_mode,
                 pinggy_base=pinggy_base,
-                custom_url=c_url
+                custom_url=c_url,
+                use_webcam=(idx == 0)
             ))
 
     def set_pinggy_base(self, new_base: str):
         for w in self.workers:
             w.set_pinggy_base(new_base)
+
+    def set_channel(self, new_channel: str):
+        self.channel = new_channel
+        for w in self.workers:
+            w.set_channel(new_channel)
+
+    def toggle_mock(self) -> bool:
+        self.is_mock = not self.is_mock
+        for w in self.workers:
+            w.set_mock(self.is_mock)
+        return self.is_mock
 
     def get_frame(self, idx: int) -> Tuple[bool, Optional[np.ndarray], Dict]:
         if 0 <= idx < len(self.workers):
@@ -902,6 +964,93 @@ class CameraAIState:
         self.status_badge: str = "MEMUAT"
         self.status_desc: str = "Menyiapkan stream"
         self.is_connected = False
+
+
+def _badge_color_for(badge_txt: str) -> Tuple[int, int, int]:
+    if "SLEEP" in badge_txt:
+        return (0, 140, 255)
+    if "ROKOK" in badge_txt:
+        return (0, 0, 255)
+    if "OFFLINE" in badge_txt:
+        return (70, 70, 70)
+    if "NIHIL" in badge_txt or "IDLE" in badge_txt:
+        return (180, 140, 0)
+    return (0, 180, 0)
+
+
+def build_single_cam_view(camera_states: List[CameraAIState], focus_idx: int) -> np.ndarray:
+    """Merender tampilan fokus 1 kamera penuh (1280x720) untuk mode GUI interaktif."""
+    canvas = np.zeros((720, 1280, 3), dtype=np.uint8)
+    canvas[:] = (18, 20, 26)
+    if not (0 <= focus_idx < len(camera_states)):
+        return canvas
+
+    st = camera_states[focus_idx]
+    f = st.annotated_frame if st.annotated_frame is not None else st.latest_frame
+    if f is not None and f.size > 0:
+        canvas[:] = cv2.resize(f, (1280, 720))
+    else:
+        cv2.putText(canvas, f"Menghubungkan {st.name}...", (380, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (100, 140, 220), 2)
+
+    cv2.rectangle(canvas, (0, 0), (1280, 62), (14, 16, 22), -1)
+    cv2.putText(canvas, f"FOKUS KAMERA [{focus_idx+1}/{len(camera_states)}]: {st.name.upper()}", (20, 28),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.72, (255, 255, 255), 2)
+    hls_info = st.cam.get("cam_path", f"cam_{st.key}")
+    ip_info = st.cam.get("ip", "-")
+    cv2.putText(canvas, f"IP: {ip_info}  |  Stream: {hls_info}  |  {st.status_desc}", (20, 50),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (185, 190, 200), 1)
+
+    badge_txt = st.status_badge
+    badge_color = _badge_color_for(badge_txt)
+    (bw, _), _ = cv2.getTextSize(badge_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
+    cv2.rectangle(canvas, (1280 - bw - 35, 14), (1262, 48), badge_color, -1)
+    cv2.putText(canvas, badge_txt, (1280 - bw - 26, 37), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+    return canvas
+
+
+def overlay_gui_controls_bar(canvas: np.ndarray, view_mode: int, stream_label: str, active_channel: str, fps: float) -> np.ndarray:
+    """Menambahkan bar informasi kontrol keyboard di bagian bawah window GUI."""
+    out = canvas.copy()
+    h, w = out.shape[:2]
+    cv2.rectangle(out, (0, h - 34), (w, h), (10, 12, 18), -1)
+    cv2.line(out, (0, h - 34), (w, h - 34), (45, 55, 70), 1)
+    view_txt = "SPLIT 2-CAM" if view_mode == 0 else f"FOKUS CAM {view_mode}"
+    hints = "[0] Split | [1/2] Zoom Cam | [V] Cycle | [M] Mock/Live | [C] Ch101/102 | [S] Wake | [R] Reload DB | [T] Test | [Q] Quit"
+    cv2.putText(out, hints, (14, h - 11), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (195, 205, 220), 1)
+    meta = f"{view_txt} | {stream_label} | Ch:{active_channel} | {fps:.1f} FPS"
+    (mw, _), _ = cv2.getTextSize(meta, cv2.FONT_HERSHEY_SIMPLEX, 0.43, 1)
+    cv2.putText(out, meta, (max(14, w - mw - 14), h - 11), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (0, 225, 255), 1)
+    return out
+
+
+def trigger_simulation_report(cam_state: Optional[CameraAIState], cam_info: Dict, frame: Optional[np.ndarray], note_text: str, async_mode: bool = True) -> dict:
+    """Memicu simulasi pelanggaran manual / otomatis dengan snapshot & laporan R2/API."""
+    now_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    cam_key = cam_info.get("key", "runpod")
+    filename = f"simulasi_plana_{cam_key}_{now_str}.jpg"
+    capture_path = os.path.join(CAPTURES_DIR, filename)
+    src_frame = frame if frame is not None else (cam_state.latest_frame if cam_state else None)
+    if src_frame is not None and src_frame.size > 0:
+        cv2.imwrite(capture_path, src_frame)
+    else:
+        capture_path = "simulated"
+
+    kwargs = {
+        "frame_or_path": capture_path,
+        "location": cam_info.get("name", "Lab Riset Lantai 5"),
+        "location_group": cam_info.get("location_group", "Lantai 5 Gedung PLT"),
+        "student_name": "Agung Susilo Adi Pratama",
+        "student_id": "11230910000004",
+        "confidence_smoking": 0.95,
+        "face_similarity": 0.955,
+        "notes": note_text,
+        "filename": filename,
+    }
+    print(f"\n[SIMULASI PLAN A] Mengirim laporan uji ke R2 & Website API ({kwargs['location']})...\n", flush=True)
+    if async_mode:
+        threading.Thread(target=capture_and_report_incident, kwargs=kwargs, daemon=True).start()
+        return {"success": True, "async": True, "filename": filename}
+    return capture_and_report_incident(**kwargs)
 
 
 def build_2x2_mosaic(camera_states: List[CameraAIState]) -> np.ndarray:
@@ -1209,14 +1358,16 @@ def main():
     parser.add_argument("--pinggy-stream-base", type=str, default=DEFAULT_PINGGY_STREAM_BASE, help="Base URL Streaming MediaMTX (default: https://fdxuqgcmfo.a.pinggy.link)")
     parser.add_argument("--no-supabase-sync", action="store_true", help="Lewati sinkronisasi kamera dari database Supabase")
     parser.add_argument("--person-model", type=str, default="yolov8s", choices=["yolov8s", "yolov8n"], help="Model manusia: yolov8s (Akurat & Stabil) atau yolov8n (Ringan)")
-    parser.add_argument("--cigar-model", type=str, default="v3_onnx", help="Model rokok: v3_onnx (YOLO11s ONNX - Default Cloud GPU), v2_onnx, v3, v2")
+    parser.add_argument("--cigar-model", type=str, default="v2_onnx", help="Model rokok: v2_onnx (default), v2 (.pt), v3_onnx, v3 (.pt), atau v1")
     parser.add_argument("--conf-smoke", type=float, default=0.25, help="Ambang batas confidence deteksi rokok (default: 0.25)")
     parser.add_argument("--conf-person", type=float, default=0.20, help="Ambang batas confidence deteksi manusia (default: 0.20)")
     parser.add_argument("--smoke-sec", type=float, default=3.0, help="Durasi rokok kontinu sebelum insiden terkonfirmasi (default: 3.0 detik)")
     parser.add_argument("--idle-sleep-sec", type=float, default=10.0, help="Durasi tanpa manusia sebelum model rokok & wajah dimatikan (default: 10.0 detik)")
     parser.add_argument("--sleep-duration-sec", type=float, default=60.0, help="Durasi tidur model rokok & wajah saat tidak ada manusia (default: 60.0 detik)")
     parser.add_argument("--headless", action="store_true", default=True, help="Jalankan di terminal tanpa GUI (Default True)")
-    parser.add_argument("--gui", action="store_true", help="Buka jendela OpenCV display (jika ada monitor X11/desktop)")
+    parser.add_argument("--cli", action="store_true", help="Alias untuk --headless (jalankan versi CLI Terminal)")
+    parser.add_argument("--gui", action="store_true", help="Buka jendela OpenCV display (Versi GUI Monitor)")
+    parser.add_argument("--test-sim-sec", type=int, default=0, help="Picu simulasi pelanggaran otomatis setelah N detik (untuk testing CLI/GUI)")
     parser.add_argument("--api-port", type=int, default=8001, help="Port HTTP API latar belakang (default: 8001)")
     parser.add_argument("--pinggy", action="store_true", default=True, help="Nyalakan SSH Reverse Tunnel Pinggy untuk akses API publik (default: True)")
     parser.add_argument("--no-pinggy", action="store_true", help="Matikan Pinggy Tunnel")
@@ -1225,7 +1376,9 @@ def main():
     parser.add_argument("--web-telemetry", type=str, default=DEFAULT_TELEMETRY_URL, help="URL API Next.js untuk telemetri real-time")
     args = parser.parse_args()
 
-    is_headless = not args.gui if args.gui else args.headless
+    is_headless = False if args.gui else True
+    if args.cli:
+        is_headless = True
 
     # Sinkronisasi ke-4 kamera dan data mahasiswa dari Supabase
     labs_list = PATROL_LABS.copy()
@@ -1239,23 +1392,24 @@ def main():
     if not os.path.exists(person_model_path):
         person_model_path = os.path.join(MODELS_DIR, "yolov8n.onnx")
 
-    # Resolusi model rokok ONNX
-    if os.path.exists(args.cigar_model):
-        cigar_model_path = os.path.abspath(args.cigar_model)
+    # Resolusi model deteksi rokok
+    raw_cigar_arg = args.cigar_model.strip()
+    if os.path.exists(raw_cigar_arg):
+        cigar_model_path = os.path.abspath(raw_cigar_arg)
     else:
-        cigar_model_path = CANDIDATE_ROKOK_MODELS.get(args.cigar_model, PATH_YOLO_ROKOK_ONNX)
+        cigar_model_path = CANDIDATE_ROKOK_MODELS.get(raw_cigar_arg.lower(), PATH_YOLO_ROKOK_ONNX)
         if not os.path.exists(cigar_model_path):
+            print(f"\n[PERINGATAN] File model '{cigar_model_path}' tidak ditemukan. Fallback ke {os.path.basename(PATH_YOLO_ROKOK_ONNX)}.\n", flush=True)
             cigar_model_path = PATH_YOLO_ROKOK_ONNX
 
     print("\n" + "=" * 82)
     print("   E.S.I.S (Electronic Smoking Identification System) - PLAN A (RUNPOD CLOUD GPU)")
     print("   PATROLI 2 KAMERA: LAB SISTEM DIGITAL & LAB RISET LANTAI 5")
-    print("   FITUR: GATED HUMAN INFERENCE + VERIFIKASI IDENTITAS WAJAH (PLAN B RULES)")
     print("=" * 82)
     print(f" * Jumlah Kamera Target : {len(labs_list)} Kamera:")
     for idx, c in enumerate(labs_list):
         print(f"     [{idx+1}] {c['name']:<20} (Path: {c.get('cam_path')})")
-    print(f" * Mode Stream          : {args.stream_mode.upper()} via {args.pinggy_stream_base}")
+    print(f" * Mode Stream          : {'MOCK WEBCAM / SIMULASI' if args.mock else args.stream_mode.upper()} via {args.pinggy_stream_base}")
     print(f" * Channel Stream       : Channel {args.channel} ({'Mainstream Cam HD' if args.channel == '101' else 'Substream'})")
     print(f" * Aturan Human Gate    : AI Rokok & Wajah HANYA jalan jika manusia terdeteksi")
     print(f" * Aturan Auto-Sleep    : Jika nihil manusia {args.idle_sleep_sec:.0f}s -> AI Rokok/Wajah tidur {args.sleep_duration_sec:.0f}s (1 menit)")
@@ -1263,7 +1417,7 @@ def main():
     print(f" * Model Manusia        : {os.path.basename(person_model_path)} (Conf >= {args.conf_person:.2f})")
     print(f" * Model Rokok          : {os.path.basename(cigar_model_path)} (Conf >= {args.conf_smoke:.2f})")
     print(f" * Model Wajah          : YuNet + FaceNet ONNX (Basis Data 38 Mahasiswa)")
-    print(f" * Mode Eksekusi        : {'Terminal Headless (RunPod Mode)' if is_headless else 'Display Window GUI'}")
+    print(f" * Mode Eksekusi        : {'Versi CLI / Terminal Headless' if is_headless else 'Versi GUI Monitor Interaktif'}")
     print(f" * Web Telemetri API    : {args.web_telemetry}")
     print("=" * 82 + "\n", flush=True)
 
@@ -1329,15 +1483,29 @@ def main():
     SMOKING_GRACE_PERIOD = 1.8
     SMOKING_COOLDOWN_SEC = 30.0
 
-    window_name = "E.S.I.S Plan A - 2 Cameras Monitor (RunPod Cloud GPU)"
+    active_channel = args.channel
+    view_mode = 0  # 0 = Split 2-Kamera (Mosaic), 1 = Fokus Kam 1, 2 = Fokus Kam 2
+    patrol_start_time = time.time()
+    test_sim_triggered = False
+
+    window_name = "E.S.I.S Plan A - 2 Cameras Monitor (GUI)"
     if not is_headless:
-        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(window_name, 1280, 720)
+        try:
+            cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+            cv2.resizeWindow(window_name, 1280, 720)
+        except cv2.error as e_gui:
+            print(f"\n[PERINGATAN GUI] Gagal membuka jendela OpenCV GUI ({e_gui}).")
+            print("                 Pastikan paket 'opencv-python' (bukan headless) terpasang & display X11/Windows aktif.")
+            print("                 Beralih otomatis ke mode CLI Terminal Headless...\n", flush=True)
+            is_headless = True
 
     print("\n" + "=" * 82)
-    print("   PATROLI 2 KAMERA RUNPOD (PLAN A) BERJALAN AKTIF!")
-    print("   Tekan Ctrl+C di terminal untuk menghentikan patroli.")
-    print("=" * 82 + "\n")
+    print(f"   PATROLI 2 KAMERA PLAN A ({'VERSI CLI' if is_headless else 'VERSI GUI'}) BERJALAN AKTIF!")
+    if not is_headless:
+        print("   Kontrol GUI: [0] Split | [1/2] Fokus Cam | [V] Cycle | [M] Mock | [C] Channel | [S] Wake | [R] Reload | [T] Test | [Q] Quit")
+    else:
+        print("   Tekan Ctrl+C di terminal untuk menghentikan patroli.")
+    print("=" * 82 + "\n", flush=True)
 
     try:
         while True:
@@ -1708,13 +1876,73 @@ def main():
                     print(f"  [{c_idx+1}] {c_st.name:<20} | {conn_str} | Badge: {c_st.status_badge:<14} | Info: {c_st.status_desc}")
                 print("=" * 82 + "\n", flush=True)
 
+            # Uji coba simulasi otomatis jika flag --test-sim-sec diisi
+            if args.test_sim_sec > 0 and (curr_t - patrol_start_time) >= args.test_sim_sec and not test_sim_triggered:
+                test_sim_triggered = True
+                target_idx = 0 if view_mode == 0 else (view_mode - 1)
+                target_st = camera_states[target_idx] if camera_states else None
+                target_info = labs_list[target_idx] if labs_list else {"name": "Lab Sistem Digital", "key": "lab_sisdig"}
+                trigger_simulation_report(
+                    target_st,
+                    target_info,
+                    mosaic_frame,
+                    f"Simulasi otomatis Plan A (--test-sim-sec {args.test_sim_sec}).",
+                    async_mode=True,
+                )
+
             # Display GUI jika diaktifkan
             if not is_headless:
-                cv2.imshow(window_name, mosaic_frame)
+                if view_mode == 0:
+                    display_canvas = mosaic_frame
+                else:
+                    display_canvas = build_single_cam_view(camera_states, view_mode - 1)
+                stream_lbl = "MOCK" if stream_worker.is_mock else args.stream_mode.upper()
+                display_canvas = overlay_gui_controls_bar(display_canvas, view_mode, stream_lbl, active_channel, current_fps)
+
+                cv2.imshow(window_name, display_canvas)
                 key = cv2.waitKey(1) & 0xFF
                 if key in [ord('q'), ord('Q'), 27]:
                     print("\n[KELUAR] Tombol Q ditekan.\n", flush=True)
                     break
+                elif key == ord('0'):
+                    view_mode = 0
+                elif key == ord('1') and len(camera_states) >= 1:
+                    view_mode = 1
+                elif key == ord('2') and len(camera_states) >= 2:
+                    view_mode = 2
+                elif key in [ord('v'), ord('V'), ord('n'), ord('N')]:
+                    view_mode = (view_mode + 1) % (len(camera_states) + 1)
+                elif key in [ord('p'), ord('P')]:
+                    view_mode = (view_mode - 1) % (len(camera_states) + 1)
+                elif key in [ord('c'), ord('C')]:
+                    active_channel = "101" if active_channel == "102" else "102"
+                    stream_worker.set_channel(active_channel)
+                    print(f"\n[KONTROL] Channel stream diganti ke: {active_channel}\n", flush=True)
+                elif key in [ord('m'), ord('M')]:
+                    now_mock = stream_worker.toggle_mock()
+                    print(f"\n[KONTROL] Mode stream dialihkan ke: {'MOCK WEBCAM / SIMULASI' if now_mock else args.stream_mode.upper()}\n", flush=True)
+                elif key in [ord('s'), ord('S')]:
+                    for cs in camera_states:
+                        cs.sleep_until = 0.0
+                        cs.no_person_since = None
+                    print("\n[KONTROL] Semua kamera dibangunkan (Auto-Sleep direset).\n", flush=True)
+                elif key in [ord('r'), ord('R')]:
+                    print("\n[KONTROL] Memuat ulang basis data wajah (.npz) & cache mahasiswa...\n", flush=True)
+                    face_pipeline.load_database(PATH_DATABASE_NPZ)
+                    if not args.no_supabase_sync:
+                        sync_students_with_supabase()
+                elif key in [ord('t'), ord('T')]:
+                    target_idx = 0 if view_mode == 0 else (view_mode - 1)
+                    target_st = camera_states[target_idx] if camera_states else None
+                    target_info = labs_list[target_idx] if labs_list else {"name": "Lab Sistem Digital", "key": "lab_sisdig"}
+                    src_f = (target_st.annotated_frame if target_st and target_st.annotated_frame is not None else display_canvas)
+                    trigger_simulation_report(
+                        target_st,
+                        target_info,
+                        src_f,
+                        "Simulasi pelanggaran tombol [T] dari Plan A GUI.",
+                        async_mode=True,
+                    )
 
             time.sleep(0.01)
 
